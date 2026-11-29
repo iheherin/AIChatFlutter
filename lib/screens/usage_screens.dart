@@ -113,7 +113,8 @@ class _SpendingScreenState extends State<SpendingScreen> {
                                 ? 0
                                 : (row.value / maxCost).clamp(0, 1).toDouble(),
                             minHeight: 10,
-                            semanticsLabel: 'Дневные расходы',
+                            semanticsLabel:
+                                'Дневные расходы ${DateFormat('dd.MM.yyyy').format(row.key)}',
                             semanticsValue: amount(row.value)),
                       ])),
           ],

@@ -8,6 +8,7 @@ import 'package:ai_chat_flutter/services/database_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 class MemoryHistory extends Fake implements DatabaseService {
@@ -115,6 +116,11 @@ void main() {
     expect(find.text('model-A'), findsNWidgets(2));
     await tap('Расходы');
     expect(find.text('7 RUB'), findsOneWidget);
+    final bar = tester
+        .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+    final day = DateFormat('dd.MM.yyyy').format(chat.messages.last.timestamp);
+    expect(bar.semanticsLabel, contains(day));
+    expect(bar.semanticsValue, '7 RUB');
     await tap('OpenRouter · USD');
     expect(find.text('0,2 USD'), findsOneWidget);
     expect(find.text('7 RUB'), findsNothing);
