@@ -25,7 +25,7 @@
 
 1. Клонируйте репозиторий:
 ```bash
-git clone https://github.com/neuro-fill/AIChatFlutter.git
+git clone https://github.com/iheherin/AIChatFlutter.git
 cd AIChatFlutter
 ```
 
@@ -222,17 +222,9 @@ flutter run -d linux
    - r - Hot reload (быстрая перезагрузка изменений)
    - q - Выйти из режима разработки
 
-## Конфигурация
+## Настройка провайдера
 
-1. Создайте файл .env на основе .env.example:
-```bash
-cp .env.example .env
-```
-
-2. Отредактируйте .env и добавьте ваш API ключ:
-```
-OPENROUTER_API_KEY=ваш-ключ-здесь
-```
+После запуска откройте вкладку «Настройки», выберите OpenRouter или VseGPT, введите API-ключ и нажмите «Сохранить». У каждого провайдера свой ключ. Вернитесь в чат и выберите модель.
 
 ## Проверка установки
 
@@ -247,3 +239,6 @@ flutter run
 ```
 
 Если все установлено правильно, приложение должно запуститься на выбранном устройстве (эмулятор Android, iOS или Windows).
+
+
+При сборке Android в Windows используйте папку с латинским путём, например C:\dev\AIChatFlutter. Android Gradle Plugin проверяет путь до начала компиляции.

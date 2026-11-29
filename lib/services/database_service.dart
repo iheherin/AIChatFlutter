@@ -7,9 +7,10 @@ import 'package:sqflite/sqflite.dart';
 // Импорт основных классов Flutter
 import 'package:flutter/foundation.dart';
 // Импорт FFI реализации для desktop платформ
-import 'package:sqflite_common_ffi/sqflite_ffi.dart' if (dart.library.html) '';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 // Импорт модели сообщения
 import '../models/message.dart';
+import '../models/chat_service.dart';
 
 // Класс сервиса для работы с базой данных
 class DatabaseService {
@@ -48,7 +49,12 @@ class DatabaseService {
     // Открытие/создание базы данных
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE messages ADD COLUMN service TEXT');
+        }
+      },
       onCreate: (Database db, int version) async {
         // Создание таблицы messages при первом запуске
         await db.execute('''
@@ -59,6 +65,7 @@ class DatabaseService {
             timestamp TEXT NOT NULL,
             model_id TEXT,
             tokens INTEGER,
+            service TEXT,
             cost REAL
           )
         ''');
@@ -79,6 +86,7 @@ class DatabaseService {
           'timestamp': message.timestamp.toIso8601String(), // Временная метка
           'model_id': message.modelId, // Идентификатор модели
           'tokens': message.tokens, // Количество токенов
+          'service': message.service?.name,
           'cost': message.cost, // Стоимость запроса
         },
         conflictAlgorithm:
@@ -90,7 +98,7 @@ class DatabaseService {
   }
 
   // Метод получения сообщений из базы данных
-  Future<List<ChatMessage>> getMessages({int limit = 50}) async {
+  Future<List<ChatMessage>> getMessages({int? limit}) async {
     try {
       final db = await database;
       // Запрос данных из таблицы messages
@@ -109,7 +117,8 @@ class DatabaseService {
               DateTime.parse(maps[i]['timestamp'] as String), // Временная метка
           modelId: maps[i]['model_id'] as String?, // Идентификатор модели
           tokens: maps[i]['tokens'] as int?, // Количество токенов
-          cost: maps[i]['cost'] as double?, // Стоимость запроса
+          service: ChatService.fromName(maps[i]['service']),
+          cost: (maps[i]['cost'] as num?)?.toDouble(), // Стоимость запроса
         );
       });
     } catch (e) {
