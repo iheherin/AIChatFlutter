@@ -49,7 +49,10 @@ class SpendingScreen extends StatefulWidget {
 }
 
 class _SpendingScreenState extends State<SpendingScreen> {
-  late ChatService _selected = context.read<ChatProvider>().service;
+  late ChatService _selected =
+      context.read<ChatProvider>().service.currency == null
+          ? ChatService.openRouter
+          : context.read<ChatProvider>().service;
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +83,8 @@ class _SpendingScreenState extends State<SpendingScreen> {
         body: ListView(padding: const EdgeInsets.all(20), children: [
           SegmentedButton<ChatService>(
               segments: [
-                for (final s in ChatService.values)
+                for (final s
+                    in ChatService.values.where((s) => s.currency != null))
                   ButtonSegment(
                       value: s, label: Text('${s.label} · ${s.currency}'))
               ],
@@ -91,6 +95,11 @@ class _SpendingScreenState extends State<SpendingScreen> {
               onSelectionChanged: (values) =>
                   setState(() => _selected = values.single)),
           const SizedBox(height: 24),
+          if (context.watch<ChatProvider>().service == ChatService.ollama)
+            const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: Text(
+                    'Локальные запросы Ollama не тарифицируются. Токены доступны на вкладке «Токены».')),
           if (rows.isEmpty)
             const Text('Пока нет данных о расходах.')
           else ...[

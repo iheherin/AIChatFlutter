@@ -31,7 +31,10 @@ class _SettingsForm extends StatefulWidget {
 class _SettingsFormState extends State<_SettingsForm> {
   late ChatService _selected = widget.chat.service;
   late final _controller =
-      TextEditingController(text: widget.chat.savedKey(_selected));
+      TextEditingController(text: _initialValue(_selected));
+  String _initialValue(ChatService service) => service == ChatService.ollama
+      ? widget.chat.ollamaUrl
+      : widget.chat.savedKey(service);
   bool _visible = false;
   String? _feedback;
 
@@ -45,15 +48,22 @@ class _SettingsFormState extends State<_SettingsForm> {
     FocusScope.of(context).unfocus();
     setState(() => _feedback = null);
     try {
-      await widget.chat.configure(_selected, _controller.text);
+      final local = _selected == ChatService.ollama;
+      await widget.chat.configure(_selected, local ? '' : _controller.text,
+          ollamaUrl: local ? _controller.text : null);
       if (!mounted) return;
       setState(() => _feedback = widget.chat.connectionError ??
-          (_controller.text.trim().isEmpty
-              ? 'Ключ удалён.'
-              : 'Настройки сохранены.'));
+          (local
+              ? 'Подключено к Ollama. Выберите модель в чате.'
+              : _controller.text.trim().isEmpty
+                  ? 'Ключ удалён.'
+                  : 'Настройки сохранены.'));
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _feedback = e.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _feedback = 'Не удалось сохранить ключ на устройстве.');
+        setState(
+            () => _feedback = 'Не удалось сохранить настройки на устройстве.');
       }
     }
   }
@@ -75,27 +85,41 @@ class _SettingsFormState extends State<_SettingsForm> {
                   if (value == null) return;
                   setState(() {
                     _selected = value;
-                    _controller.text = widget.chat.savedKey(value);
+                    _controller.text = _initialValue(value);
                     _visible = false;
                     _feedback = null;
                   });
                 }),
       const SizedBox(height: 24),
-      TextField(
+      if (_selected == ChatService.ollama)
+        TextField(
           controller: _controller,
           enabled: !busy,
-          obscureText: !_visible,
+          keyboardType: TextInputType.url,
           autocorrect: false,
           enableSuggestions: false,
-          decoration: InputDecoration(
-              labelText: 'API-ключ ${_selected.label}',
-              helperText: 'Чтобы удалить ключ, очистите поле и сохраните.',
-              helperMaxLines: 2,
-              suffixIcon: IconButton(
-                  tooltip: _visible ? 'Скрыть ключ' : 'Показать ключ',
-                  onPressed: () => setState(() => _visible = !_visible),
-                  icon: Icon(
-                      _visible ? Icons.visibility_off : Icons.visibility)))),
+          decoration: const InputDecoration(
+              labelText: 'Адрес сервера Ollama',
+              helperText:
+                  'По Wi-Fi укажите IP компьютера. Для эмулятора Android — http://10.0.2.2:11434.',
+              helperMaxLines: 3),
+        )
+      else
+        TextField(
+            controller: _controller,
+            enabled: !busy,
+            obscureText: !_visible,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+                labelText: 'API-ключ ${_selected.label}',
+                helperText: 'Чтобы удалить ключ, очистите поле и сохраните.',
+                helperMaxLines: 2,
+                suffixIcon: IconButton(
+                    tooltip: _visible ? 'Скрыть ключ' : 'Показать ключ',
+                    onPressed: () => setState(() => _visible = !_visible),
+                    icon: Icon(
+                        _visible ? Icons.visibility_off : Icons.visibility)))),
       const SizedBox(height: 24),
       FilledButton(
           onPressed: busy ? null : _save, child: const Text('Сохранить')),

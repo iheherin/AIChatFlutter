@@ -3,18 +3,26 @@ import 'package:http/http.dart' as http;
 import '../models/chat_service.dart';
 
 class OpenRouterClient {
-  OpenRouterClient(this.service, this._apiKey);
+  OpenRouterClient(this.service, this._apiKey, {String? ollamaUrl})
+      : _baseUrl = service == ChatService.ollama
+            ? ChatService.normalizeOllamaUrl(ollamaUrl ?? service.url)
+            : service.url;
+  final String _baseUrl;
   final ChatService service;
   final String _apiKey;
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $_apiKey',
+        if (service != ChatService.ollama) 'Authorization': 'Bearer $_apiKey',
         'Content-Type': 'application/json',
         'X-Title': 'AI Chat Flutter',
       };
 
   Map<String, dynamic> _decode(http.Response response) {
     if (response.statusCode == 401 || response.statusCode == 403) {
+      if (service == ChatService.ollama) {
+        throw Exception(
+            'Сервер Ollama отклонил подключение. Проверьте адрес и доступ к серверу.');
+      }
       throw Exception('Доступ отклонён. Проверьте ключ и права доступа.');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -26,7 +34,7 @@ class OpenRouterClient {
 
   Future<Map<String, dynamic>> _get(String path) async {
     return _decode(await http
-        .get(Uri.parse('${service.url}/$path'), headers: _headers)
+        .get(Uri.parse('$_baseUrl/$path'), headers: _headers)
         .timeout(const Duration(seconds: 20)));
   }
 
@@ -44,7 +52,7 @@ class OpenRouterClient {
   Future<Map<String, dynamic>> sendMessage(String message, String model) async {
     return _decode(await http
         .post(
-          Uri.parse('${service.url}/chat/completions'),
+          Uri.parse('$_baseUrl/chat/completions'),
           headers: _headers,
           body: utf8.encode(jsonEncode({
             'model': model,
@@ -63,6 +71,7 @@ class OpenRouterClient {
   }
 
   Future<String> getBalance() async {
+    if (service == ChatService.ollama) return '—';
     final rubles = service == ChatService.vseGpt;
     final data = (await _get(rubles ? 'balance' : 'credits'))['data'];
     final credits =

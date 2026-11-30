@@ -33,7 +33,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final canSend = !chat.isLoading && chat.currentModel != null;
     return Scaffold(
         appBar: AppBar(title: const Text('AI Chat'), actions: [
-          if (chat.configured)
+          if (chat.configured && chat.service.currency != null)
             Tooltip(
                 message: 'Баланс ${chat.service.label}',
                 child: Text(chat.balance)),
@@ -67,7 +67,7 @@ class _ChatScreenState extends State<ChatScreen> {
               (!chat.configured || chat.connectionError != null))
             ListTile(
                 title: Text(chat.connectionError ??
-                    'Добавьте ключ для первого сообщения.'),
+                    'Выберите провайдера в настройках для первого сообщения.'),
                 trailing: IconButton(
                     tooltip: 'Настроить провайдера',
                     onPressed: widget.openSettings,
@@ -171,6 +171,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   String _modelDetails(ChatProvider chat, Map<String, dynamic> model) {
+    if (chat.service.currency == null) return 'Модель сервера Ollama';
     String rate(String field) {
       final price = double.tryParse('${model['pricing']?[field]}');
       return price == null ? '—' : chat.formatPricing(price);

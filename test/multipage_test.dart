@@ -22,7 +22,7 @@ class MemoryHistory extends Fake implements DatabaseService {
 }
 
 class TestClient extends OpenRouterClient {
-  TestClient(super.service, super.key);
+  TestClient(super.service, super.key, {super.ollamaUrl});
   @override
   Future<String> getBalance() async => '10 ${service.currency}';
   @override
@@ -130,5 +130,27 @@ void main() {
     expect(restarted.savedKey(ChatService.openRouter), 'test-1');
     expect(restarted.messages.length, 4);
     expect(restarted.messages[1].service, ChatService.openRouter);
+
+    await tap('Настройки');
+    await tap('VseGPT');
+    await tester.tap(find.text('Ollama').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Адрес сервера Ollama'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'http://10.0.2.2:11434');
+    await tap('Сохранить');
+    expect(chat.service, ChatService.ollama);
+    await chat.sendMessage('Локальный запрос');
+    await tester.pumpAndSettle();
+    await tap('Токены');
+    expect(find.text('Ollama'), findsOneWidget);
+    expect(find.text('30'), findsOneWidget);
+    await tap('Расходы');
+    expect(find.textContaining('не тарифицируются'), findsOneWidget);
+    final localSession = create();
+    await localSession.ready;
+    expect(localSession.service, ChatService.ollama);
+    expect(localSession.ollamaUrl, 'http://10.0.2.2:11434/v1');
+    expect(localSession.savedKey(ChatService.ollama), isEmpty);
+    expect(localSession.savedKey(ChatService.vseGpt), 'test-2');
   });
 }
