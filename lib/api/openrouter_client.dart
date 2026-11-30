@@ -7,6 +7,18 @@ class ProviderAccessDenied implements Exception {
   String toString() => 'Доступ отклонён. Проверьте ключ и права доступа.';
 }
 
+class ProviderPaymentRequired implements Exception {
+  ProviderPaymentRequired(this.service, this.reason);
+  final ChatService service;
+  final String? reason;
+
+  @override
+  String toString() {
+    final hint = 'Проверьте баланс и доступ к модели в кабинете провайдера.';
+    return '${service.label} (HTTP 402). $hint${reason == null ? '' : '\n$reason'}';
+  }
+}
+
 class OpenRouterClient {
   OpenRouterClient(this.service, this._apiKey);
   final ChatService service;
@@ -22,11 +34,32 @@ class OpenRouterClient {
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw ProviderAccessDenied();
     }
+    if (response.statusCode == 402) {
+      throw ProviderPaymentRequired(service, _paymentReason(response));
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
           '${service.label} вернул ошибку HTTP ${response.statusCode}.');
     }
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  String? _paymentReason(http.Response response) {
+    try {
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (data is! Map) return null;
+      final error = data['error'];
+      final reason = (error is Map ? error['message'] : error) ??
+          data['message'] ??
+          data['detail'];
+      if (reason is! String || reason.trim().isEmpty) return null;
+      final redacted =
+          _apiKey.isEmpty ? reason : reason.replaceAll(_apiKey, '[скрыто]');
+      final line = redacted.trim().replaceAll(RegExp(r'\s+'), ' ');
+      return line.length <= 400 ? line : '${line.substring(0, 400)}…';
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> _get(String path) async {

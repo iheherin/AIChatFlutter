@@ -62,4 +62,35 @@ void main() {
             expectLater(api.getBalance(), throwsA(isA<ProviderAccessDenied>())),
         () => MockClient((_) async => http.Response('{}', 401)));
   });
+
+  for (final (service, body, reason) in [
+    (
+      ChatService.openRouter,
+      '{"error":{"message":"Key fixture-key reached its spending limit"}}',
+      'Key [скрыто] reached its spending limit'
+    ),
+    (
+      ChatService.ollamaCloud,
+      '{"error":"Insufficient balance"}',
+      'Insufficient balance'
+    ),
+    (ChatService.vseGpt, '<html>Payment required</html>', null),
+  ]) {
+    test('HTTP 402 from ${service.label} gives account guidance', () async {
+      final api = OpenRouterClient(service, 'fixture-key');
+      await http.runWithClient(
+        () => expectLater(
+          api.sendMessage('Привет', 'test-model'),
+          throwsA(isA<ProviderPaymentRequired>()
+              .having((e) => e.reason, 'server reason', reason)
+              .having(
+                  (e) => e.toString(),
+                  'displayed message',
+                  allOf(contains(service.label), contains('HTTP 402'),
+                      contains('баланс'), isNot(contains('fixture-key'))))),
+        ),
+        () => MockClient((_) async => http.Response(body, 402)),
+      );
+    });
+  }
 }
