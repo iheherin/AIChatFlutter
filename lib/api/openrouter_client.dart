@@ -2,28 +2,25 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/chat_service.dart';
 
+class ProviderAccessDenied implements Exception {
+  @override
+  String toString() => 'Доступ отклонён. Проверьте ключ и права доступа.';
+}
+
 class OpenRouterClient {
-  OpenRouterClient(this.service, this._apiKey, {String? ollamaUrl})
-      : _baseUrl = service == ChatService.ollama
-            ? ChatService.normalizeOllamaUrl(ollamaUrl ?? service.url)
-            : service.url;
-  final String _baseUrl;
+  OpenRouterClient(this.service, this._apiKey);
   final ChatService service;
   final String _apiKey;
 
   Map<String, String> get _headers => {
-        if (service != ChatService.ollama) 'Authorization': 'Bearer $_apiKey',
+        'Authorization': 'Bearer $_apiKey',
         'Content-Type': 'application/json',
         'X-Title': 'AI Chat Flutter',
       };
 
   Map<String, dynamic> _decode(http.Response response) {
     if (response.statusCode == 401 || response.statusCode == 403) {
-      if (service == ChatService.ollama) {
-        throw Exception(
-            'Сервер Ollama отклонил подключение. Проверьте адрес и доступ к серверу.');
-      }
-      throw Exception('Доступ отклонён. Проверьте ключ и права доступа.');
+      throw ProviderAccessDenied();
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
@@ -34,7 +31,7 @@ class OpenRouterClient {
 
   Future<Map<String, dynamic>> _get(String path) async {
     return _decode(await http
-        .get(Uri.parse('$_baseUrl/$path'), headers: _headers)
+        .get(Uri.parse('${service.url}/$path'), headers: _headers)
         .timeout(const Duration(seconds: 20)));
   }
 
@@ -52,7 +49,7 @@ class OpenRouterClient {
   Future<Map<String, dynamic>> sendMessage(String message, String model) async {
     return _decode(await http
         .post(
-          Uri.parse('$_baseUrl/chat/completions'),
+          Uri.parse('${service.url}/chat/completions'),
           headers: _headers,
           body: utf8.encode(jsonEncode({
             'model': model,
@@ -71,7 +68,15 @@ class OpenRouterClient {
   }
 
   Future<String> getBalance() async {
-    if (service == ChatService.ollama) return '—';
+    if (service == ChatService.ollamaCloud) {
+      final balance = _decode(await http
+          .get(Uri.https('ollama.com', '/api/balance'), headers: _headers)
+          .timeout(const Duration(seconds: 20)));
+      final included = balance['included']?['balance_usd'] as num?;
+      final purchased = balance['purchased']?['balance_usd'] as num?;
+      if (included == null || purchased == null) return '—';
+      return '${(included + purchased).toStringAsFixed(2)} USD';
+    }
     final rubles = service == ChatService.vseGpt;
     final data = (await _get(rubles ? 'balance' : 'credits'))['data'];
     final credits =

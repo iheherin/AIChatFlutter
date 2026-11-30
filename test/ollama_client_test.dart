@@ -1,80 +1,65 @@
 import 'dart:convert';
-import 'dart:io';
-
 import 'package:ai_chat_flutter/api/openrouter_client.dart';
 import 'package:ai_chat_flutter/models/chat_service.dart';
-import 'package:ai_chat_flutter/models/reply_usage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
-  test('Ollama accepts a server address with or without /v1', () {
-    for (final suffix in ['', '/', '/v1', '/v1/']) {
-      expect(ChatService.normalizeOllamaUrl(' http://10.0.2.2:11434$suffix '),
-          'http://10.0.2.2:11434/v1');
-    }
-    for (final invalid in [
-      '',
-      'localhost:11434',
-      'http://server/api',
-      'http://user:pass@server',
-      'http://server:99999'
-    ]) {
-      expect(
-          () => ChatService.normalizeOllamaUrl(invalid), throwsFormatException);
-    }
-  });
-
-  test('Local HTTP server receives model and chat requests without a key',
+  test('Cloud models, balance and completions use HTTPS and the Ollama key',
       () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    final paths = <String>[];
-    final auth = <String?>[];
-    Map? body;
-    server.listen((request) async {
-      paths.add('${request.method} ${request.uri.path}');
-      auth.add(request.headers.value(HttpHeaders.authorizationHeader));
-      request.response.headers.contentType = ContentType.json;
-      if (request.uri.path == '/v1/models') {
-        request.response.write(jsonEncode({
-          'data': [
-            {'id': 'qwen2.5:0.5b'}
-          ]
-        }));
-      } else if (request.uri.path == '/v1/chat/completions') {
-        body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
-        request.response.write(jsonEncode({
-          'choices': [
-            {
-              'message': {'role': 'assistant', 'content': 'Привет!'}
-            }
-          ],
-          'usage': {
-            'prompt_tokens': 7,
-            'completion_tokens': 3,
-            'total_tokens': 10
-          },
-        }));
-      } else {
-        request.response.statusCode = 404;
-      }
-      await request.response.close();
-    });
-    final client = OpenRouterClient(ChatService.ollama, 'unused-cloud-key',
-        ollamaUrl: 'http://127.0.0.1:${server.port}');
-    final models = await client.getModels();
-    expect(models.single['name'], 'qwen2.5:0.5b');
-    final reply = await client.sendMessage('Тест', models.single['id']);
-    expect(reply['choices'][0]['message']['content'], 'Привет!');
-    expect(body?['model'], 'qwen2.5:0.5b');
-    expect(body?['messages'][0]['content'], 'Тест');
-    expect(body?['stream'], false);
-    final usage =
-        ReplyUsage.fromResponse(ChatService.ollama, reply['usage'], null);
-    expect(usage.tokens, 10);
-    expect(usage.cost, isNull);
-    await client.getBalance();
-    expect(paths, ['GET /v1/models', 'POST /v1/chat/completions']);
-    expect(auth, [null, null]);
+    final calls = <String>[];
+    final api = OpenRouterClient(ChatService.ollamaCloud, 'fixture-key');
+    await http.runWithClient(() async {
+      final model = (await api.getModels()).single;
+      expect(await api.getBalance(), '12.50 USD');
+      final reply = await api.sendMessage('Привет', model['id']);
+      expect(reply['choices'][0]['message']['content'], 'Привет!');
+      expect(reply['usage']['total_tokens'], 7);
+    },
+        () => MockClient((request) async {
+              expect(request.url.scheme, 'https');
+              expect(request.url.host, 'ollama.com');
+              expect(request.headers['Authorization'], 'Bearer fixture-key');
+              calls.add(request.url.path);
+              Object payload;
+              switch (request.url.path) {
+                case '/v1/models':
+                  payload = {
+                    'data': [
+                      {'id': 'gpt-oss:20b'}
+                    ]
+                  };
+                case '/api/balance':
+                  payload = {
+                    'included': {'balance_usd': 10},
+                    'purchased': {'balance_usd': 2.5}
+                  };
+                case '/v1/chat/completions':
+                  expect(request.method, 'POST');
+                  final body = jsonDecode(utf8.decode(request.bodyBytes));
+                  expect(body['model'], 'gpt-oss:20b');
+                  expect(body['messages'][0]['content'], 'Привет');
+                  payload = {
+                    'choices': [
+                      {
+                        'message': {'content': 'Привет!'}
+                      }
+                    ],
+                    'usage': {'total_tokens': 7}
+                  };
+                default:
+                  throw StateError('Unexpected request');
+              }
+              return http.Response.bytes(utf8.encode(jsonEncode(payload)), 200);
+            }));
+    expect(calls, ['/v1/models', '/api/balance', '/v1/chat/completions']);
+  });
+  test('Rejected cloud keys surface an authentication error', () async {
+    final api = OpenRouterClient(ChatService.ollamaCloud, 'invalid');
+    await http.runWithClient(
+        () =>
+            expectLater(api.getBalance(), throwsA(isA<ProviderAccessDenied>())),
+        () => MockClient((_) async => http.Response('{}', 401)));
   });
 }

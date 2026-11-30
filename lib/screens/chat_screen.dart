@@ -171,7 +171,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   String _modelDetails(ChatProvider chat, Map<String, dynamic> model) {
-    if (chat.service.currency == null) return 'Модель сервера Ollama';
     String rate(String field) {
       final price = double.tryParse('${model['pricing']?[field]}');
       return price == null ? '—' : chat.formatPricing(price);

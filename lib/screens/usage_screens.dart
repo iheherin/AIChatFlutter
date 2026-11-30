@@ -81,25 +81,15 @@ class _SpendingScreenState extends State<SpendingScreen> {
     return Scaffold(
         appBar: AppBar(title: const Text('Расходы по дням')),
         body: ListView(padding: const EdgeInsets.all(20), children: [
-          SegmentedButton<ChatService>(
-              segments: [
-                for (final s
-                    in ChatService.values.where((s) => s.currency != null))
-                  ButtonSegment(
-                      value: s, label: Text('${s.label} · ${s.currency}'))
-              ],
-              selected: {
-                _selected
-              },
-              showSelectedIcon: false,
-              onSelectionChanged: (values) =>
-                  setState(() => _selected = values.single)),
+          Wrap(spacing: 8, children: [
+            for (final service in ChatService.providers)
+              ChoiceChip(
+                  label: Text('${service.label} · ${service.currency}'),
+                  selected: _selected == service,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _selected = service)),
+          ]),
           const SizedBox(height: 24),
-          if (context.watch<ChatProvider>().service == ChatService.ollama)
-            const Padding(
-                padding: EdgeInsets.only(bottom: 16),
-                child: Text(
-                    'Локальные запросы Ollama не тарифицируются. Токены доступны на вкладке «Токены».')),
           if (rows.isEmpty)
             const Text('Пока нет данных о расходах.')
           else ...[

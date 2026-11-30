@@ -17,9 +17,7 @@ class ChatProvider with ChangeNotifier {
   final _messages = <ChatMessage>[];
   final _debugLogs = <String>[];
   final _keys = <ChatService, String>{};
-  final OpenRouterClient Function(ChatService, String, {String? ollamaUrl})
-      _makeClient;
-  String _ollamaUrl = ChatService.ollama.url;
+  final OpenRouterClient Function(ChatService, String) _makeClient;
   ChatService _service = ChatService.openRouter;
   OpenRouterClient? _api;
   List<Map<String, dynamic>> _availableModels = [];
@@ -32,8 +30,7 @@ class ChatProvider with ChangeNotifier {
 
   ChatProvider(
       {DatabaseService? database,
-      OpenRouterClient Function(ChatService, String, {String? ollamaUrl})?
-          makeClient})
+      OpenRouterClient Function(ChatService, String)? makeClient})
       : _db = database ?? DatabaseService(),
         _makeClient = makeClient ?? OpenRouterClient.new {
     ready = _initialize();
@@ -46,7 +43,6 @@ class ChatProvider with ChangeNotifier {
   bool get isLoading => _isLoading || _initializing;
   ChatService get service => _service;
   bool get configured => _api != null;
-  String get ollamaUrl => _ollamaUrl;
   String savedKey(ChatService service) => _keys[service] ?? '';
 
   void _log(String message) {
@@ -60,10 +56,10 @@ class ChatProvider with ChangeNotifier {
       final raw = await _storage.read(key: 'provider.settings');
       if (raw != null) {
         final settings = jsonDecode(raw) as Map;
-        _ollamaUrl = settings['ollamaUrl'] as String? ?? ChatService.ollama.url;
         _service =
             ChatService.fromName(settings['active']) ?? ChatService.openRouter;
-        for (final service in ChatService.values) {
+        if (_service == ChatService.ollama) _service = ChatService.ollamaCloud;
+        for (final service in ChatService.providers) {
           final key = settings[service.name] as String?;
           if (key != null) _keys[service] = key;
         }
@@ -77,26 +73,20 @@ class ChatProvider with ChangeNotifier {
     }
   }
 
-  Future<void> configure(ChatService service, String rawKey,
-      {String? ollamaUrl}) async {
+  Future<void> configure(ChatService service, String rawKey) async {
     if (isLoading) return;
     final key = rawKey.trim();
-    final url = service == ChatService.ollama
-        ? ChatService.normalizeOllamaUrl(ollamaUrl ?? _ollamaUrl)
-        : _ollamaUrl;
     _isLoading = true;
     notifyListeners();
     try {
-      final keys = {..._keys, if (service != ChatService.ollama) service: key};
+      final keys = {..._keys, service: key};
       await _storage.write(
           key: 'provider.settings',
           value: jsonEncode({
             'active': service.name,
-            'ollamaUrl': url,
             for (final entry in keys.entries) entry.key.name: entry.value,
           }));
-      if (service != ChatService.ollama) _keys[service] = key;
-      _ollamaUrl = url;
+      _keys[service] = key;
       _service = service;
       await _connect();
     } finally {
@@ -107,11 +97,7 @@ class ChatProvider with ChangeNotifier {
 
   Future<void> _connect() async {
     final key = savedKey(service);
-    _api = service == ChatService.ollama
-        ? _makeClient(service, '', ollamaUrl: _ollamaUrl)
-        : key.isEmpty
-            ? null
-            : _makeClient(service, key);
+    _api = key.isEmpty ? null : _makeClient(service, key);
     _currentModel = null;
     _balance = '—';
     _availableModels = [];
@@ -120,21 +106,26 @@ class ChatProvider with ChangeNotifier {
     if (api == null) return;
     try {
       _availableModels = await api.getModels();
-      if (_availableModels.isEmpty) {
-        throw Exception(service == ChatService.ollama
-            ? 'В Ollama нет моделей. Скачайте модель на компьютере и снова нажмите «Сохранить».'
-            : 'Список моделей пуст.');
-      }
+      if (_availableModels.isEmpty) throw Exception('Список моделей пуст.');
+      await _loadBalance(api, validateKey: service == ChatService.ollamaCloud);
       _currentModel = _availableModels.first['id'] as String;
-      if (service != ChatService.ollama) await _loadBalance(api);
+      if (service == ChatService.ollamaCloud &&
+          _availableModels.any((model) => model['id'] == 'gpt-oss:20b')) {
+        _currentModel = 'gpt-oss:20b';
+      }
     } catch (e) {
-      connectionError = 'Не удалось загрузить модели. $e';
+      _availableModels = [];
+      connectionError = 'Не удалось подключиться. $e';
     }
   }
 
-  Future<void> _loadBalance(OpenRouterClient api) async {
+  Future<void> _loadBalance(OpenRouterClient api,
+      {bool validateKey = false}) async {
     try {
       _balance = await api.getBalance();
+    } on ProviderAccessDenied {
+      if (validateKey) rethrow;
+      _balance = '—';
     } catch (_) {
       _balance = '—';
     }
@@ -177,7 +168,7 @@ class ChatProvider with ChangeNotifier {
           cost: usage.cost);
       _messages.add(reply);
       await _db.saveMessage(reply);
-      if (service != ChatService.ollama) await _loadBalance(api);
+      await _loadBalance(api);
     } catch (e) {
       _log('Ошибка отправки: $e');
       final error =

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:ai_chat_flutter/api/openrouter_client.dart';
 import 'package:ai_chat_flutter/models/chat_service.dart';
 import 'package:ai_chat_flutter/models/message.dart';
@@ -22,7 +23,7 @@ class MemoryHistory extends Fake implements DatabaseService {
 }
 
 class TestClient extends OpenRouterClient {
-  TestClient(super.service, super.key, {super.ollamaUrl});
+  TestClient(super.service, super.key);
   @override
   Future<String> getBalance() async => '10 ${service.currency}';
   @override
@@ -48,6 +49,25 @@ class TestClient extends OpenRouterClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  test('Local Ollama settings upgrade without reusing a URL or another key',
+      () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'provider.settings': jsonEncode({
+        'active': 'ollama',
+        'ollamaUrl': 'http://127.0.0.1:11434/v1',
+        'openRouter': 'other-key'
+      }),
+    });
+    final chat =
+        ChatProvider(database: MemoryHistory(), makeClient: TestClient.new);
+    await chat.ready;
+    expect(chat.service, ChatService.ollamaCloud);
+    expect(chat.configured, isFalse);
+    expect(chat.savedKey(ChatService.ollamaCloud), isEmpty);
+    expect(chat.savedKey(ChatService.openRouter), 'other-key');
+    expect(ChatService.fromName('ollama')?.label, 'Ollama (локально)');
+  });
 
   test('Reported charge takes precedence, unknown prices stay unknown', () {
     final usage = {'prompt_tokens': 10, 'completion_tokens': 20};
@@ -133,24 +153,23 @@ void main() {
 
     await tap('Настройки');
     await tap('VseGPT');
-    await tester.tap(find.text('Ollama').last);
+    await tester.tap(find.text('Ollama Cloud').last);
     await tester.pumpAndSettle();
-    expect(find.text('Адрес сервера Ollama'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'http://10.0.2.2:11434');
+    expect(find.text('API-ключ Ollama Cloud'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'test-cloud-key');
     await tap('Сохранить');
-    expect(chat.service, ChatService.ollama);
-    await chat.sendMessage('Локальный запрос');
+    expect(chat.service, ChatService.ollamaCloud);
+    await chat.sendMessage('Облачный запрос');
     await tester.pumpAndSettle();
     await tap('Токены');
-    expect(find.text('Ollama'), findsOneWidget);
+    expect(find.text('Ollama Cloud'), findsOneWidget);
     expect(find.text('30'), findsOneWidget);
     await tap('Расходы');
-    expect(find.textContaining('не тарифицируются'), findsOneWidget);
-    final localSession = create();
-    await localSession.ready;
-    expect(localSession.service, ChatService.ollama);
-    expect(localSession.ollamaUrl, 'http://10.0.2.2:11434/v1');
-    expect(localSession.savedKey(ChatService.ollama), isEmpty);
-    expect(localSession.savedKey(ChatService.vseGpt), 'test-2');
+    expect(find.text('7 USD'), findsOneWidget);
+    final cloudSession = create();
+    await cloudSession.ready;
+    expect(cloudSession.service, ChatService.ollamaCloud);
+    expect(cloudSession.savedKey(ChatService.ollamaCloud), 'test-cloud-key');
+    expect(cloudSession.savedKey(ChatService.vseGpt), 'test-2');
   });
 }
