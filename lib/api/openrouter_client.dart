@@ -7,15 +7,18 @@ class ProviderAccessDenied implements Exception {
   String toString() => 'Доступ отклонён. Проверьте ключ и права доступа.';
 }
 
-class ProviderPaymentRequired implements Exception {
-  ProviderPaymentRequired(this.service, this.reason);
+class ProviderRequestError implements Exception {
+  ProviderRequestError(this.service, this.statusCode, this.reason);
   final ChatService service;
+  final int statusCode;
   final String? reason;
 
   @override
   String toString() {
-    final hint = 'Проверьте баланс и доступ к модели в кабинете провайдера.';
-    return '${service.label} (HTTP 402). $hint${reason == null ? '' : '\n$reason'}';
+    final hint = statusCode == 402
+        ? 'Проверьте баланс и доступ к модели в кабинете провайдера.'
+        : 'Провайдер отклонил запрос.';
+    return '${service.label} (HTTP $statusCode). $hint${reason == null ? '' : '\n$reason'}';
   }
 }
 
@@ -34,8 +37,9 @@ class OpenRouterClient {
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw ProviderAccessDenied();
     }
-    if (response.statusCode == 402) {
-      throw ProviderPaymentRequired(service, _paymentReason(response));
+    if (response.statusCode == 400 || response.statusCode == 402) {
+      throw ProviderRequestError(
+          service, response.statusCode, _errorReason(response));
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
@@ -44,7 +48,7 @@ class OpenRouterClient {
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
   }
 
-  String? _paymentReason(http.Response response) {
+  String? _errorReason(http.Response response) {
     try {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (data is! Map) return null;

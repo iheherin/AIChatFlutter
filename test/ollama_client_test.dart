@@ -63,6 +63,36 @@ void main() {
         () => MockClient((_) async => http.Response('{}', 401)));
   });
 
+  test('VseGPT 400 preserves the provider explanation for a text request',
+      () async {
+    final api = OpenRouterClient(ChatService.vseGpt, 'fixture-key');
+    const reason = 'Эта модель недоступна на текущем тарифе';
+    await http.runWithClient(
+      () => expectLater(
+        api.sendMessage('Привет', 'openai/gpt-4o-mini'),
+        throwsA(isA<ProviderRequestError>().having(
+            (e) => e.toString(),
+            'chat message',
+            allOf(contains('VseGPT (HTTP 400)'), contains(reason)))),
+      ),
+      () => MockClient((request) async {
+        expect(request.url.toString(),
+            'https://api.vsegpt.ru/v1/chat/completions');
+        expect(request.headers['Authorization'], 'Bearer fixture-key');
+        final payload = jsonDecode(utf8.decode(request.bodyBytes));
+        expect(payload['model'], 'openai/gpt-4o-mini');
+        expect(payload['messages'], [
+          {'role': 'user', 'content': 'Привет'}
+        ]);
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'error': {'message': reason, 'code': 400}
+            })),
+            400);
+      }),
+    );
+  });
+
   for (final (service, body, reason) in [
     (
       ChatService.openRouter,
@@ -81,7 +111,7 @@ void main() {
       await http.runWithClient(
         () => expectLater(
           api.sendMessage('Привет', 'test-model'),
-          throwsA(isA<ProviderPaymentRequired>()
+          throwsA(isA<ProviderRequestError>()
               .having((e) => e.reason, 'server reason', reason)
               .having(
                   (e) => e.toString(),
